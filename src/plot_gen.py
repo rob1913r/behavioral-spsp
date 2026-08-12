@@ -59,6 +59,26 @@ def _short_name(scenario_dir):
     return os.path.basename(scenario_dir).replace("Cenario_", "")
 
 
+# Nomes de EXIBIÇÃO em inglês (títulos/eixos/legendas dos gráficos).
+# Pastas, arquivos e chaves dos CSVs continuam com os nomes originais.
+SCENARIO_EN = {
+    "1_Maratona_Multitarefa": "1. Multitasking Marathon",
+    "2_Monolitos_Equipe": "2. Team Monoliths",
+    "3_Cadeia_Gargalo": "3. Bottleneck Chain",
+}
+
+
+def _display_name(short_name):
+    """Nome em inglês para exibição; aceita nomes truncados (prefix match)."""
+    short = str(short_name)
+    if short in SCENARIO_EN:
+        return SCENARIO_EN[short]
+    for key, disp in SCENARIO_EN.items():
+        if key.startswith(short) or short.startswith(key):
+            return disp
+    return short.replace("_", " ")
+
+
 # ===========================================================================
 # 1. GRÁFICOS POR SOLUÇÃO (Gantt, decomposição, pizza, heatmaps, boxplots)
 # ===========================================================================
@@ -96,31 +116,31 @@ def _plot_per_scenario(results_dir, plots_dir):
             plt.axvline(x=s * 14, color="red", linestyle="--", alpha=0.3)
         plt.yticks(range(len(tasks)), tasks)
         plt.gca().invert_yaxis()
-        plt.xlabel("Dias Úteis (1 Dia = 8h)", fontsize=12)
-        plt.title(f"Gantt: {name.replace('_', ' ')}", fontsize=16, fontweight="bold")
+        plt.xlabel("Working Days (1 Day = 8h)", fontsize=12)
+        plt.title(f"Gantt Chart: {_display_name(name)}", fontsize=16, fontweight="bold")
         plt.tight_layout()
         plt.savefig(os.path.join(plots_dir, f"gantt_{name}.png"), dpi=200)
         plt.close()
 
         # --- Decomposição do tempo dinâmico em componentes ---
-        comps = {"T. Nominal": [], "Bônus ET (-)": [], "Atraso EC": [],
-                 "Contexto": [], "Comunicação": [], "Fadiga": [],
-                 "Atrito Equipe": [], "Setup": [], "Bônus Apr. (-)": []}
+        comps = {"Nominal Time": [], "Tech. Surplus (-)": [], "Behavioral Mismatch": [],
+                 "Context Switching": [], "Communication": [], "Fatigue": [],
+                 "Team Imbalance": [], "Setup": [], "Learning Bonus (-)": []}
         x_labels = []
         for _, row in df.iterrows():
             x_labels.append(f"S{row['Sprint']}-{row['Tarefa']}(D{row['Dev'].replace('Dev_', '')})")
             frac = row["Fracao"]
             nom = row["T_Nominal_Original"] * frac
             base = row["T_Base_Calculado"] * frac
-            comps["T. Nominal"].append(nom)
-            comps["Bônus ET (-)"].append(nom * (row["F_Tech_ET"] - 1.0))
-            comps["Atraso EC"].append(nom * row["F_Tech_ET"] * (row["F_Beh_EC"] - 1.0))
-            comps["Contexto"].append(base * row["P_Ctx"])
-            comps["Comunicação"].append(base * row["P_Com"])
-            comps["Fadiga"].append(base * row["P_Phi_Fadiga"])
-            comps["Atrito Equipe"].append(base * row["P_Match"])
+            comps["Nominal Time"].append(nom)
+            comps["Tech. Surplus (-)"].append(nom * (row["F_Tech_ET"] - 1.0))
+            comps["Behavioral Mismatch"].append(nom * row["F_Tech_ET"] * (row["F_Beh_EC"] - 1.0))
+            comps["Context Switching"].append(base * row["P_Ctx"])
+            comps["Communication"].append(base * row["P_Com"])
+            comps["Fatigue"].append(base * row["P_Phi_Fadiga"])
+            comps["Team Imbalance"].append(base * row["P_Match"])
             comps["Setup"].append(2.0)
-            comps["Bônus Apr. (-)"].append(-base * row["B_Apr_Acumulado"])
+            comps["Learning Bonus (-)"].append(-base * row["B_Apr_Acumulado"])
         n = len(x_labels)
         fig_w = max(20, n * 0.30)
         width = max(0.025, min(0.08, 2.0 / n))
@@ -134,8 +154,8 @@ def _plot_per_scenario(results_dir, plots_dir):
         plt.axhline(0, color="black", linewidth=0.8)
         plt.xticks(x, x_labels, rotation=45, ha="right",
                    fontsize=max(4, min(7, int(120 / n))))
-        plt.ylabel("Horas de Esforço", fontsize=12)
-        plt.title(f"Decomposição de Tempo: {name.replace('_', ' ')}",
+        plt.ylabel("Effort Hours", fontsize=12)
+        plt.title(f"Time Decomposition: {_display_name(name)}",
                   fontsize=16, fontweight="bold")
         plt.legend(ncol=3, loc="upper right", fontsize="small")
         plt.tight_layout()
@@ -145,10 +165,10 @@ def _plot_per_scenario(results_dir, plots_dir):
         # --- Pizza: distribuição de tamanho de equipe ---
         team_size = df.groupby("Tarefa")["Dev"].nunique().value_counts().sort_index()
         plt.figure(figsize=(8, 8))
-        plt.pie(team_size, labels=[f"{k} Devs" for k in team_size.index],
+        plt.pie(team_size, labels=[f"{k} Dev{'s' if k > 1 else ''}" for k in team_size.index],
                 autopct="%1.1f%%", startangle=140,
                 colors=sns.color_palette("pastel"))
-        plt.title(f"Trabalho em Equipe: {name.replace('_', ' ')}", fontweight="bold")
+        plt.title(f"Team Size Distribution: {_display_name(name)}", fontweight="bold")
         plt.axis("equal")
         plt.tight_layout()
         plt.savefig(os.path.join(plots_dir, f"team_pie_{name}.png"), dpi=150)
@@ -163,20 +183,25 @@ def _plot_global(df_global, plots_dir):
     if df_global.empty:
         return
     sns.set_theme(style="whitegrid", palette="muted")
+    # Cópia só para exibição: nomes dos cenários traduzidos nos eixos.
+    df_disp = df_global.assign(Cenario=df_global["Cenario"].map(_display_name))
 
     plt.figure(figsize=(12, 6))
-    sns.boxplot(data=df_global, x="Cenario", y="F_Beh_EC", palette="Set2")
+    sns.boxplot(data=df_disp, x="Cenario", y="F_Beh_EC", palette="Set2")
     plt.axhline(1.0, color="red", linestyle="--")
-    plt.title("Distribuição do Fator Comportamental ($F_{beh}$) por Cenário",
-              fontweight="bold")
+    plt.title("Behavioral Multiplier ($f^{beh}$) by Scenario", fontweight="bold")
+    plt.xlabel("Scenario")
+    plt.ylabel("$f^{beh}$ (dev--task mismatch)")
     plt.tight_layout()
     plt.savefig(os.path.join(plots_dir, "boxplot_behavioral.png"), dpi=150)
     plt.close()
 
     plt.figure(figsize=(12, 6))
-    sns.boxplot(data=df_global[df_global["B_Apr_Acumulado"] > 0],
+    sns.boxplot(data=df_disp[df_disp["B_Apr_Acumulado"] > 0],
                 x="Cenario", y="B_Apr_Acumulado", palette="crest")
-    plt.title("Distribuição do Bônus de Aprendizado ($B^{apr}$)", fontweight="bold")
+    plt.title("Learning Bonus ($f^{apr}$) Distribution", fontweight="bold")
+    plt.xlabel("Scenario")
+    plt.ylabel("Accumulated learning bonus $f^{apr}$")
     plt.tight_layout()
     plt.savefig(os.path.join(plots_dir, "boxplot_learning.png"), dpi=150)
     plt.close()
@@ -188,8 +213,10 @@ def _plot_global(df_global, plots_dir):
                  .pivot(index="Dev", columns="Sprint", values="Utilizacao").fillna(0))
         plt.figure(figsize=(12, 6))
         sns.heatmap(pivot, cmap="YlGnBu", annot=True, fmt=".0f",
-                    cbar_kws={"label": "% Utilização"})
-        plt.title(f"Aproveitamento de Sprint (%): {cen}", fontweight="bold")
+                    cbar_kws={"label": "Utilization (%)"})
+        plt.title(f"Sprint Utilization (%): {_display_name(cen)}", fontweight="bold")
+        plt.xlabel("Sprint")
+        plt.ylabel("Developer")
         plt.tight_layout()
         plt.savefig(os.path.join(plots_dir, f"heatmap_utilization_{cen}.png"), dpi=150)
         plt.close()
@@ -197,38 +224,47 @@ def _plot_global(df_global, plots_dir):
     multi = (df_global.groupby(["Cenario", "Sprint", "Dev"])["Tarefa"]
              .nunique().reset_index(name="Qtd"))
     pivot = multi.groupby(["Dev", "Cenario"])["Qtd"].mean().unstack().fillna(0)
+    pivot = pivot.rename(columns=_display_name)
     plt.figure(figsize=(10, 8))
     sns.heatmap(pivot, cmap="Reds", annot=True, fmt=".1f")
-    plt.title("Média de Tarefas Simultâneas por Sprint (Limite Weinberg = 5)",
+    plt.title("Avg. Concurrent Tasks per Sprint (Weinberg limit = 5)",
               fontweight="bold")
+    plt.xlabel("Scenario")
+    plt.ylabel("Developer")
     plt.tight_layout()
     plt.savefig(os.path.join(plots_dir, "heatmap_multitask.png"), dpi=150)
     plt.close()
 
     plt.figure(figsize=(12, 6))
-    sns.boxplot(data=df_global, x="Cenario", y="P_Phi_Fadiga", palette="coolwarm")
-    plt.title("Distribuição da Penalidade de Fadiga ($P_{\\phi}$) por Cenário",
-              fontweight="bold")
+    sns.boxplot(data=df_disp, x="Cenario", y="P_Phi_Fadiga", palette="coolwarm")
+    plt.title("Fatigue Penalty ($f_{\\Phi}$) by Scenario", fontweight="bold")
+    plt.xlabel("Scenario")
+    plt.ylabel("$f_{\\Phi}$")
     plt.tight_layout()
     plt.savefig(os.path.join(plots_dir, "boxplot_fatigue.png"), dpi=150)
     plt.close()
 
     plt.figure(figsize=(10, 6))
-    cg = df_global.groupby("Cenario")["Cg_Idx_Sustentabilidade"].mean()
+    cg = df_disp.groupby("Cenario")["Cg_Idx_Sustentabilidade"].mean()
     sns.barplot(x=cg.index, y=cg.values, palette="plasma")
-    plt.axhline(0.10, color="red", linestyle="--", label="Limiar L_fat")
-    plt.title("Média do Índice de Carga Cognitiva ($Cg_{\\%}$)", fontweight="bold")
+    plt.axhline(0.10, color="red", linestyle="--",
+                label="Fatigue threshold $L_{fat} = 0.10$")
+    plt.title("Average Cognitive Load Index ($Cg_{\\%}$)", fontweight="bold")
+    plt.xlabel("Scenario")
+    plt.ylabel("$Cg_{\\%}$")
     plt.legend()
     plt.tight_layout()
     plt.savefig(os.path.join(plots_dir, "cognitive_load.png"), dpi=150)
     plt.close()
 
     plt.figure(figsize=(12, 6))
-    sns.violinplot(data=df_global, x="Cenario", y="F_Total_Multiplicador",
-                   inner="quart", palette="pastel")
+    sns.violinplot(data=df_disp, x="Cenario", y="F_Total_Multiplicador",
+                   inner="quart", palette="pastel", cut=0)
     plt.axhline(1.0, color="red", linestyle="--")
-    plt.title("Distribuição do Multiplicador Final de Tempo ($F_{total}$)",
+    plt.title("Final Time Multiplier ($F^{tot}$) Distribution by Scenario",
               fontweight="bold")
+    plt.xlabel("Scenario")
+    plt.ylabel("$F^{tot}$")
     plt.tight_layout()
     plt.savefig(os.path.join(plots_dir, "violin_multiplier.png"), dpi=150)
     plt.close()
@@ -271,43 +307,43 @@ def plot_convergence(convergence_log, name, lb, t_limit, plots_dir):
 
     fig, (ax1, ax2, ax3) = plt.subplots(3, 1, figsize=(11, 10), sharex=True)
     fig.suptitle(
-        f"Convergência VNS — {name}\n"
-        f"Tmax final: {tmax_final:.1f}h (objetivo REAL, sem penalidade)  |  "
-        f"Gap: {gap_final:.1f}%  |  Rejeitadas (infactíveis): {n_rej}  |  "
+        f"VNS Convergence — {_display_name(name)}\n"
+        f"Final Tmax: {tmax_final:.1f}h (REAL objective, no penalty)  |  "
+        f"Gap: {gap_final:.1f}%  |  Rejected (infeasible): {n_rej}  |  "
         f"T_limit: {t_limit:.0f}s", fontsize=11)
 
     ax1.step(it, tmax_best, where="post", color="steelblue", linewidth=2,
-             label="Tmax do melhor (REAL, sem penalidade)", zorder=3)
+             label="Best Tmax (REAL, no penalty)", zorder=3)
     idx_imp = df["melhoria"] == 1
     if idx_imp.any():
         ax1.scatter(it[idx_imp], tmax_best[idx_imp], color="steelblue",
-                    s=60, zorder=5, label="Melhoria aceita (factível)")
+                    s=60, zorder=5, label="Accepted improvement (feasible)")
     ax1.axhline(lb, color="red", linestyle="--", linewidth=1.2,
                 label=f"Lower Bound = {lb:.1f}h")
-    ax1.set_ylabel("Tmax real (h)", fontsize=10)
+    ax1.set_ylabel("Real Tmax (h)", fontsize=10)
     ax1.legend(fontsize=8, loc="upper right")
     ax1.grid(True, alpha=0.3)
 
     ax2.plot(it, df["fp_iter"], color="gray", linewidth=0.9, alpha=0.7,
-             label="f_pen da candidata (Tmax + penalidades)")
+             label="candidate f_pen (Tmax + penalties)")
     idx_rej = df["rejeitada_infactivel"] == 1
     if idx_rej.any():
         ax2.scatter(it[idx_rej], df["fp_iter"][idx_rej], color="red",
                     marker="x", s=70, zorder=5,
-                    label="Candidata rejeitada (violou restrição)")
+                    label="Rejected candidate (constraint violation)")
     ax2.step(it, df["fp_best"], where="post", color="darkgreen",
-             linewidth=1.4, alpha=0.8, label="f_pen do melhor")
-    ax2.set_ylabel("Objetivo penalizado", fontsize=10)
+             linewidth=1.4, alpha=0.8, label="best f_pen")
+    ax2.set_ylabel("Penalized objective", fontsize=10)
     ax2.set_yscale("log")
     ax2.legend(fontsize=8, loc="upper right")
     ax2.grid(True, alpha=0.3)
 
     ax3.step(it, df["gap_pct"], where="post", color="darkorange",
-             linewidth=2, label="Gap do melhor (%)")
+             linewidth=2, label="Best gap (%)")
     ax3.axhline(20.0, color="green", linestyle="--", linewidth=1.2,
-                label="Alvo: 20%")
+                label="Target: 20%")
     ax3.set_ylabel("Gap (%)", fontsize=10)
-    ax3.set_xlabel("Iteração VNS", fontsize=10)
+    ax3.set_xlabel("VNS iteration", fontsize=10)
     ax3.legend(fontsize=8, loc="upper right")
     ax3.grid(True, alpha=0.3)
 
@@ -381,30 +417,30 @@ def plot_vnd_convergence(vnd_log, name, plots_dir):
                     ax.scatter(x, fp, marker="x", color="0.4",
                                s=28, zorder=3)                # saída por tempo
         ax.set_yscale("log")
-        ax.set_ylabel("Objetivo penalizado (f_pen)", fontsize=10)
+        ax.set_ylabel("Penalized objective (f_pen)", fontsize=10)
         ax.grid(True, alpha=0.3)
 
     fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(13, 9))
     fig.suptitle(
-        f"Convergência INTERNA do VND — {name}\n"
-        f"Chamadas de VND: {n_calls}  |  Melhorias internas: {n_improv}  |  "
-        f"Interrompidas por tempo: {n_timeout}", fontsize=11)
+        f"VND Internal Convergence — {_display_name(name)}\n"
+        f"VND calls: {n_calls}  |  Internal improvements: {n_improv}  |  "
+        f"Time-interrupted: {n_timeout}", fontsize=11)
 
     draw(ax1, segments)
-    ax1.set_title("Todas as chamadas (▼ = solução entra; ponto colorido = "
-                  "melhoria interna por vizinhança)", fontsize=9)
-    ax1.set_xlabel("Passo interno acumulado (todas as chamadas do VND)", fontsize=10)
+    ax1.set_title("All calls (▼ = solution enters; colored dot = "
+                  "internal improvement by neighborhood)", fontsize=9)
+    ax1.set_xlabel("Cumulative internal step (all VND calls)", fontsize=10)
     handles = [Line2D([0], [0], marker="v", color="w", markerfacecolor="red",
-                      markersize=9, label="solução entra no VND")]
+                      markersize=9, label="solution enters VND")]
     handles += [Line2D([0], [0], marker="o", color="w", markerfacecolor=L_color[l],
-                       markersize=8, label=f"melhoria L{l}") for l in (1, 2, 3, 4, 5)]
+                       markersize=8, label=f"improvement L{l}") for l in (1, 2, 3, 4, 5)]
     ax1.legend(handles=handles, fontsize=8, loc="upper right", ncol=3)
 
     n_zoom = min(12, n_calls)
     draw(ax2, segments[:n_zoom])
-    ax2.set_title(f"Zoom: primeiras {n_zoom} chamadas — descida interna "
-                  "detalhada de cada solução", fontsize=9)
-    ax2.set_xlabel("Passo interno acumulado (zoom)", fontsize=10)
+    ax2.set_title(f"Zoom: first {n_zoom} calls — detailed internal "
+                  "descent of each solution", fontsize=9)
+    ax2.set_xlabel("Cumulative internal step (zoom)", fontsize=10)
 
     plt.tight_layout()
     out = os.path.join(plots_dir, f"convergence_vnd_{name}.png")
@@ -464,7 +500,7 @@ def plot_comparison(gurobi_dir, vns_dir, plots_dir, label="VNS"):
     df = pd.DataFrame(rows)
     x = range(len(df))
     w = 0.35
-    labels = [c.replace("Cenario_", "C").replace("_", " ") for c in df["scenario"]]
+    labels = [_display_name(c.replace("Cenario_", "")) for c in df["scenario"]]
     cg, cv = "steelblue", "darkorange"
 
     fig, ax = plt.subplots(figsize=(8, 5))
@@ -476,8 +512,8 @@ def plot_comparison(gurobi_dir, vns_dir, plots_dir, label="VNS"):
                     xytext=(0, 4), textcoords="offset points", ha="center",
                     fontsize=8, color=cv)
     ax.set_xticks(list(x)); ax.set_xticklabels(labels, rotation=15, ha="right")
-    ax.set_ylabel("Tmax (horas)")
-    ax.set_title(f"Comparativo Tmax — Gurobi vs {label}")
+    ax.set_ylabel("Tmax (hours)")
+    ax.set_title(f"Tmax Comparison — Gurobi vs {label}")
     ax.legend(); ax.grid(True, axis="y", alpha=0.3)
     plt.tight_layout()
     plt.savefig(os.path.join(plots_dir, "comparison_tmax.png"), dpi=150)
@@ -494,8 +530,8 @@ def plot_comparison(gurobi_dir, vns_dir, plots_dir, label="VNS"):
                         fontsize=9, color="green", fontweight="bold")
     ax.set_yscale("log")
     ax.set_xticks(list(x)); ax.set_xticklabels(labels, rotation=15, ha="right")
-    ax.set_ylabel("Tempo (s) — escala log")
-    ax.set_title(f"Comparativo Tempo — Gurobi vs {label}")
+    ax.set_ylabel("Runtime (s) — log scale")
+    ax.set_title(f"Runtime Comparison — Gurobi vs {label}")
     ax.legend(); ax.grid(True, axis="y", alpha=0.3)
     plt.tight_layout()
     plt.savefig(os.path.join(plots_dir, "comparison_time.png"), dpi=150)
@@ -504,11 +540,11 @@ def plot_comparison(gurobi_dir, vns_dir, plots_dir, label="VNS"):
     fig, ax = plt.subplots(figsize=(8, 5))
     ax.bar([i - w / 2 for i in x], df["gap_g"], w, label="MIPGap Gurobi", color=cg)
     ax.bar([i + w / 2 for i in x], df["gap_v"], w, label=f"{label}_Gap", color=cv)
-    ax.axhline(20, color="green", linestyle="--", linewidth=1, label="Alvo: 20%")
+    ax.axhline(20, color="green", linestyle="--", linewidth=1, label="Target: 20%")
     ax.set_xticks(list(x)); ax.set_xticklabels(labels, rotation=15, ha="right")
     ax.set_ylabel("Gap (%)")
-    ax.set_title(f"Comparativo Gap — Gurobi vs {label}\n"
-                 "(MIPGap e Gap da heurística medem conceitos distintos)")
+    ax.set_title(f"Gap Comparison — Gurobi vs {label}\n"
+                 "(MIP gap and heuristic gap measure different concepts)")
     ax.legend(); ax.grid(True, axis="y", alpha=0.3)
     plt.tight_layout()
     plt.savefig(os.path.join(plots_dir, "comparison_gap.png"), dpi=150)
